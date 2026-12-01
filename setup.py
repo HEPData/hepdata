@@ -71,7 +71,7 @@ setup(
     description=__doc__,
     long_description=readme + '\n\n' + history,
     keywords='hepdata research data repository',
-    license='GPLv2',
+    license_expression='GPL-2.0-or-later',
     author='CERN',
     author_email='info@hepdata.net',
     url='https://github.com/HEPData/hepdata',
@@ -135,7 +135,6 @@ setup(
     classifiers=[
         'Environment :: Web Environment',
         'Intended Audience :: Developers',
-        'License :: OSI Approved :: GNU General Public License v2 (GPLv2)',
         'Operating System :: OS Independent',
         'Programming Language :: Python',
         'Topic :: Internet :: WWW/HTTP :: Dynamic Content',
