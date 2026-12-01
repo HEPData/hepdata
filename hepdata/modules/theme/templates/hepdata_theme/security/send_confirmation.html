@@ -1,6 +1,6 @@
 {%- extends config.ACCOUNTS_COVER_TEMPLATE %}
 
-{% from "invenio_accounts/_macros.html" import render_field, form_errors %}
+{% from "invenio_accounts/_macros.html" import render_field, form_errors, render_altcha %}
 {%- set messages = get_flashed_messages(with_categories=true) -%}
 
 {% block page_body %}
@@ -23,6 +23,7 @@
                         {{form_errors(form)}}
                         <p class="text-left">{{_('Enter your email address below and we will send you an email confirmation link.')}}</p>
                         {{ render_field(form.email, icon="fa fa-user", autofocus=True, errormsg=False) }}
+                        {{ render_altcha(send_confirmation_form) }}
                         <button type="submit" class="btn btn-primary btn-lg btn-block"><i class="fa fa-sign-in"></i> {{_('Send Confirmation')}}</button>
                     </form>
                 {%- endwith %}
@@ -31,3 +32,10 @@
     </div>
 </div>
 {% endblock page_body %}
+
+{%- block javascript %}
+  {{ super() }}
+  {%- if send_confirmation_form.altcha %}
+    {{ webpack['invenio-accounts-altcha.js'] }}
+  {%- endif %}
+{%- endblock javascript %}
