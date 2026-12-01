@@ -110,6 +110,8 @@
 
 {% endblock panel %}
 
+{%- set register_user_form = form or register_user_form %}
+
 {%- block javascript %}
   {{ super() }}
   {%- if register_user_form.altcha %}
