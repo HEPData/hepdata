@@ -126,8 +126,7 @@ PERMANENT_SESSION_LIFETIME = timedelta(hours=12)
 OPENSEARCH_HOST = "localhost"
 
 # Accounts
-RECAPTCHA_PUBLIC_KEY = None
-RECAPTCHA_SECRET_KEY = None
+ACCOUNTS_ALTCHA_ENABLED = True
 
 SECURITY_REGISTER_USER_TEMPLATE = \
     "hepdata_theme/security/register_user.html"

@@ -24,7 +24,7 @@
 
 {%- extends config.ACCOUNTS_COVER_TEMPLATE %}
 
-{% from "invenio_accounts/_macros.html" import render_field %}
+{% from "invenio_accounts/_macros.html" import render_field, render_altcha %}
 {%- set messages = get_flashed_messages(with_categories=true) -%}
 
 {% macro form_errors(form) %}
@@ -82,9 +82,7 @@
                     {%- if form.password_confirm %}
                         {{ render_field(form.password_confirm, icon="fa fa-lock", errormsg=False) }}
                     {%- endif %}
-                    {%- if form.recaptcha %}
-                        <div class="form-group form-group-lg" style="text-align:center">{{ form.recaptcha() }}</div>
-                    {%- endif %}
+                    {{ render_altcha(register_user_form) }}
 
                     <button type="submit" class="btn btn-success btn-lg btn-block"><i class="fa fa-edit"></i>
                         {% block signup_button_text %}{{ _('Sign Up') }}{% endblock %}</button>
@@ -111,3 +109,10 @@
     </div>
 
 {% endblock panel %}
+
+{%- block javascript %}
+  {{ super() }}
+  {%- if register_user_form.altcha %}
+    {{ webpack['invenio-accounts-altcha.js'] }}
+  {%- endif %}
+{%- endblock javascript %}

@@ -85,6 +85,8 @@
         {% block page_footer %}{% endblock page_footer %}
     </div>
 
+  {% block javascript %}{{ super() }}{% endblock %}
+
     {%- block trackingcode %}
         {% include "hepdata_theme/trackingcode.html" %}{% endblock %}
 {%- endblock body %}
