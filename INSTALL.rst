@@ -307,7 +307,7 @@ Running the tests
 
 Some of the tests run using `Selenium <https://selenium.dev>`_ on `Sauce Labs <https://saucelabs.com>`_.
 Note that some of the end-to-end tests currently fail when run individually rather than all together.
-The end-to-end tests may not work on macOS (`issue #929 <https://github.com/HEPData/hepdata/issues/929>`_).
+On macOS, the end-to-end live server runs in a background thread to avoid unsafe process forks.
 If you have a local development server running, shut it down before running the tests.
 
 To run the tests locally you have several options:
