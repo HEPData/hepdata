@@ -218,9 +218,7 @@ Run Celery and ensure the redis-server service is running (-B runs celery beat):
 
    (hepdata)$ celery -A hepdata.celery worker -l info -E -B -Q celery,priority,datacite
 
-On macOS, you might also need an option ``-P solo`` to use a solo pool and avoid errors related to forking.  An
-alternative is to add ``export no_proxy=*`` to your ``.zshrc`` file or ``os.environ["no_proxy"] = "*"`` to your
-``hepdata/config_local.py`` file.
+On macOS, you might need to remove the ``-B`` option and also add an option ``-P solo`` to use a solo pool and avoid errors related to forking.
 
 PostgreSQL
 ----------
@@ -397,6 +395,9 @@ Alternatively, after `installing Docker <https://docs.docker.com/install/>`_, yo
    docker run --restart=always -d --name=hepdata_converter -p 0.0.0.0:5500:5000 hepdata/hepdata-converter-ws hepdata-converter-ws
 
 then specify ``CFG_CONVERTER_URL = 'http://localhost:5500'`` in ``hepdata/config_local.py`` (see above).
+On macOS using Docker Desktop, you should ensure that the "Use Rosetta for x86_64/amd64 emulation on Apple Silicon" option
+is selected for the Apple Virtualization framework in the Settings.  Also add ``export DOCKER_DEFAULT_PLATFORM=linux/amd64``
+to your bash or zsh profile.
 
 
 .. _running-docker-compose:
