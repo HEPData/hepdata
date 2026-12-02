@@ -26,6 +26,7 @@
 
 import os
 import shutil
+import tempfile
 import time
 from urllib.parse import urlparse, urlunparse
 from unittest import mock
@@ -112,10 +113,10 @@ def setup_app(app):
 @pytest.fixture()
 def app(request):
     """Flask app fixture."""
-    app = create_basic_app()
-    app_generator = setup_app(app)
-    for app in app_generator:
-        yield app
+    with tempfile.TemporaryDirectory() as data_dir:
+        app = create_basic_app()
+        app.config['CFG_DATADIR'] = data_dir
+        yield from setup_app(app)
 
 
 @pytest.fixture()
