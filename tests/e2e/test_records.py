@@ -30,13 +30,14 @@ import time
 import flask
 import os
 import re
+import requests
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.file_detector import LocalFileDetector
 from selenium.webdriver.support.wait import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 
-from hepdata.config import HEPDATA_DOI_PREFIX
+from hepdata.config import CFG_CONVERTER_URL, HEPDATA_DOI_PREFIX
 from hepdata.modules.records.utils.data_files import get_data_path_for_record
 from hepdata.modules.submission.models import HEPSubmission, RelatedRecid, DataSubmission, RelatedTable, \
     SubmissionObserver
@@ -50,7 +51,7 @@ from invenio_db import db
 
 from hepdata.modules.submission.views import process_submission_payload
 from .conftest import e2e_assert_url
-from ..conftest import create_blank_test_record, create_test_record
+from ..conftest import create_test_record
 
 
 def test_record_update(live_server, logged_in_browser):
@@ -585,6 +586,8 @@ def _check_record_common(browser):
     Check record features that are common to standard and sandbox records.
     Browser should be at relevant record URL before calling this function.
     """
+    _check_converter_health()
+
     assert browser.find_element(By.CLASS_NAME, 'record-abstract-content').text \
         .startswith('CERN-LHC.  Measurements of the cross section  for ZZ production')
     table_items = browser.find_element(By.ID, 'table-list').find_elements(By.TAG_NAME, 'li')
@@ -676,6 +679,22 @@ def _check_record_common(browser):
     )
     alert = browser.find_element(By.CLASS_NAME, 'alert-info')
     assert alert.text == "File saved. You will receive an email when the file has been processed."
+
+
+def _check_converter_health():
+    converter_url = flask.current_app.config.get(
+        'CFG_CONVERTER_URL', CFG_CONVERTER_URL).rstrip('/')
+    health_url = f'{converter_url}/ping'
+    try:
+        response = requests.get(health_url, timeout=5)
+    except requests.RequestException as error:
+        raise AssertionError(
+            f"Converter service health check failed for {health_url}: {error}") from error
+
+    assert response.status_code == 200, \
+        f"Converter service health check failed for {health_url}: expected status 200, got {response.status_code}"
+    assert response.text == 'OK', \
+        f"Converter service health check failed for {health_url}: expected response body 'OK', got {response.text!r}"
 
 
 def test_large_file_load(app, live_server, admin_idx, logged_in_browser):
