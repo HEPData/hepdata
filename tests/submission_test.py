@@ -371,10 +371,10 @@ def test_archive_existing_review_messages(app):
     test_review.messages.append(Message(user=user.id, message=test_message))
     db.session.add(test_review)
     db.session.commit()
-    
+
     bad_id_result = archive_existing_review_messages(12345, 1)
     assert bad_id_result is None
-    
+
     bad_version = archive_existing_review_messages(test_recid, 2)
     assert bad_version is None
 
@@ -383,7 +383,7 @@ def test_archive_existing_review_messages(app):
             publication_recid=test_recid, version=1
         ).order_by(DataReview.id.asc()).all()
     )
-    
+
     all_reviews = get_all_reviews()
     assert len(all_reviews) == 1
     assert all_reviews[0].messages[0].message == test_message
@@ -395,7 +395,7 @@ def test_archive_existing_review_messages(app):
     assert all_reviews[0].messages[0].message == test_message
 
     cleanup_submission(test_recid, 1, [])
-    
+
     all_reviews = get_all_reviews()
     assert len(all_reviews) == 0
 
@@ -465,17 +465,17 @@ def test_archive_existing_review_messages_versioning(app, client):
     v1_review.messages.append(Message(user=user.id, message='version 1 archived message 1'))
     db.session.add(v1_review)
     db.session.commit()
-    
+
     # Reusable query to get all conversations for a publication
     archived_conversations = (
         lambda: ReviewConversationArchive.query.filter_by(
             publication_recid=submission.publication_recid
         ).order_by(ReviewConversationArchive.id.asc()).all()
     )
-    
+
     archive = archived_conversations()
     assert len(archive) == 0
-    
+
     # Trigger reupload to archive files
     response = reupload_file(client, submission.publication_recid)
     assert response.status_code == 200
@@ -485,7 +485,7 @@ def test_archive_existing_review_messages_versioning(app, client):
     assert archive[0].version == 1
     assert v1_data_submission.name in archive[0].conversation
     assert archive[0].conversation[v1_data_submission.name][0]["message"] == 'version 1 archived message 1'
-    
+
     # Create new data and review object
     v1_data_submission_2 = DataSubmission(
         publication_recid=submission.publication_recid,
@@ -565,10 +565,10 @@ def test_archive_existing_review_messages_versioning(app, client):
 
     # Now remove version 3
     remove_submission(submission.publication_recid, 3)
-    
+
     archive = archived_conversations()
     assert len(archive) == 3
-    
+
     # Now remove version 2
     remove_submission(submission.publication_recid, 2)
 
@@ -588,7 +588,7 @@ def test_archive_existing_review_messages_versioning(app, client):
 
     # Remove the entire submission and ensure that no archives exist at all
     remove_submission(submission.publication_recid)
-    
+
     assert len(archived_conversations()) == 0
 
 
@@ -1315,7 +1315,7 @@ def test_submission_observer_create_delete(app, admin_idx):
 
     # Patching OpenSearch indexing to avoid setup steps
     with patch('hepdata.ext.opensearch.api.index_record_ids', side_effect=None):
-        do_finalise(empty_submission.publication_recid, publication_record=record, force_finalise=True)
+        do_finalise(empty_submission.publication_recid, publication_record=record, force_finalise=True, convert=False)
 
     # We finalise the submission, so there should be no SubmissionObserver objects
     all_obs = SubmissionObserver.query.all()
