@@ -33,7 +33,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from time import sleep
-from unittest.mock import patch, MagicMock
+from unittest.mock import call, patch, MagicMock
 from sqlalchemy.exc import NoResultFound
 
 from invenio_accounts.models import User
@@ -63,7 +63,7 @@ from hepdata.modules.submission.api import get_latest_hepsubmission, get_submiss
 from hepdata.modules.submission.models import DataSubmission, HEPSubmission, RelatedRecid, RecordVersionCommitMessage, \
     SubmissionObserver, DataReview, Message, ReviewConversationArchive
 from hepdata.modules.submission.views import process_submission_payload
-from hepdata.config import HEPDATA_DOI_PREFIX
+from hepdata.config import CFG_SUPPORTED_FORMATS, HEPDATA_DOI_PREFIX
 from tests.conftest import create_test_record, create_blank_test_record
 
 
@@ -1313,9 +1313,19 @@ def test_submission_observer_create_delete(app, admin_idx):
     sub_observer_key = sub_obs.observer_key
     assert re.match(uuid_regex, sub_observer_key)
 
-    # Patching OpenSearch indexing to avoid setup steps
-    with patch('hepdata.ext.opensearch.api.index_record_ids', side_effect=None):
-        do_finalise(empty_submission.publication_recid, publication_record=record, force_finalise=True, convert=False)
+    # Patching OpenSearch indexing and conversion to avoid setup steps
+    with patch('hepdata.ext.opensearch.api.index_record_ids', side_effect=None), \
+            patch('hepdata.modules.records.utils.submission.convert_and_store.delay') as convert_task:
+        do_finalise(
+            empty_submission.publication_recid,
+            publication_record=record,
+            force_finalise=True
+        )
+
+    assert convert_task.call_args_list == [
+        call(record['inspire_id'], file_format, force=True)
+        for file_format in CFG_SUPPORTED_FORMATS
+    ]
 
     # We finalise the submission, so there should be no SubmissionObserver objects
     all_obs = SubmissionObserver.query.all()
