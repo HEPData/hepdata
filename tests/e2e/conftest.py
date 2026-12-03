@@ -237,7 +237,7 @@ def env_browser(request):
     def finalizer():
         if sys.platform == "darwin":
             timeout_thread.cancel()
-            timeout_thread.join()
+            timeout_thread.join(timeout=5)
             if not timeout_expired.is_set():
                 browser.quit()
         else:
@@ -246,6 +246,7 @@ def env_browser(request):
 
     if sys.platform == "darwin":
         timeout_thread = threading.Timer(timeout, kill_browser)
+        timeout_thread.daemon = True
     else:
         timeout_process = multiprocessing.Process(target=wait_kill)
 

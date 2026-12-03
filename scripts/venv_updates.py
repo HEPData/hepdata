@@ -58,7 +58,7 @@ def parse_requirements(requirements_file):
             if "==" not in line:
                 continue
             name, version = line.split("==", 1)
-            reqs.append([name.strip(), version.split(" ", 1)[0].strip()])
+            reqs.append([name.strip(), version.strip().split(" ", 1)[0]])
     return reqs
 
 
