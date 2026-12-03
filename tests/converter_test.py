@@ -24,8 +24,11 @@ import responses
 import zipfile
 from unittest.mock import Mock, patch
 
+import pytest
+
 from hepdata.config import CFG_CONVERTER_URL
 from hepdata.modules.converter.tasks import convert_and_store
+from hepdata.modules.converter.views import download_submission, guess_rivet_analysis_name, Error
 from hepdata.modules.records.utils.old_hepdata import mock_import_old_record
 
 
@@ -101,6 +104,129 @@ def test_convert_and_store_valid_original_with_old_resources(app, capsys):
                     line_str = line.decode()
                     if 'location' in line_str:
                         assert('/resource/' not in line_str)
+
+
+@pytest.mark.parametrize('offline', [False, True])
+def test_download_submission_yoda_options_and_success(app, tmp_path, capsys, offline):
+    submission = Mock(
+        version=1,
+        publication_recid=12345,
+        inspire_id='1487726',
+        doi='10.1234/example',
+        overall_status='finished',
+    )
+    data_filepath = str(tmp_path / 'submission.zip')
+    converted_file = str(tmp_path / 'converted.tar.gz')
+    app.config['CFG_TMPDIR'] = str(tmp_path)
+
+    with app.test_request_context('/'), \
+            patch('hepdata.modules.converter.views.find_submission_data_file_path',
+                  return_value=data_filepath), \
+            patch('hepdata.modules.converter.views.get_converted_directory_path',
+                  return_value=str(tmp_path)), \
+            patch('hepdata.modules.converter.views.guess_rivet_analysis_name',
+                  return_value='ATLAS_2024_I1487726') as guess_name, \
+            patch('hepdata.modules.converter.views.convert_zip_archive',
+                  return_value=converted_file) as convert_archive, \
+            patch('hepdata.modules.converter.views.send_file',
+                  return_value='downloaded') as send_file:
+        result = download_submission(
+            submission,
+            'yoda',
+            offline=offline,
+            yoda_keep_qualifiers=True,
+        )
+
+    guess_name.assert_called_once_with(submission)
+    input_path, output_path, options = convert_archive.call_args.args
+    assert input_path == data_filepath
+    assert output_path == str(tmp_path / 'HEPData-ins1487726-v1-yoda.tar.gz')
+    assert options == {
+        'input_format': 'yaml',
+        'output_format': 'yoda',
+        'filename': 'HEPData-ins1487726-v1-yoda',
+        'validator_schema_version': '0.1.0',
+        'hepdata_doi': '10.1234/example.v1',
+        'rivet_analysis_name': 'ATLAS_2024_I1487726',
+        'yoda_keep_qualifiers': True,
+    }
+
+    if offline:
+        assert result is None
+        assert 'File for ins1487726 created successfully' in capsys.readouterr().out
+        send_file.assert_not_called()
+    else:
+        assert result == 'downloaded'
+        send_file.assert_called_once_with(converted_file, as_attachment=True)
+
+
+@pytest.mark.parametrize('offline', [False, True])
+def test_download_submission_converter_error(app, tmp_path, capsys, offline):
+    submission = Mock(
+        version=1,
+        publication_recid=12345,
+        inspire_id='1487726',
+        doi=None,
+        overall_status='finished',
+    )
+    app.config['CFG_TMPDIR'] = str(tmp_path)
+
+    with app.test_request_context('/'), \
+            patch('hepdata.modules.converter.views.find_submission_data_file_path',
+                  return_value=str(tmp_path / 'submission.zip')), \
+            patch('hepdata.modules.converter.views.get_converted_directory_path',
+                  return_value=str(tmp_path)), \
+            patch('hepdata.modules.converter.views.guess_rivet_analysis_name',
+                  return_value='ATLAS_2016_I1487726'), \
+            patch('hepdata.modules.converter.views.convert_zip_archive',
+                  side_effect=Error('conversion failed')), \
+            patch('hepdata.modules.converter.views.display_error',
+                  return_value='conversion error') as display_error:
+        result = download_submission(submission, 'yoda', offline=offline)
+
+    if offline:
+        assert result is None
+        assert 'File conversion for ins1487726' in capsys.readouterr().out
+        display_error.assert_not_called()
+    else:
+        assert result == 'conversion error'
+        display_error.assert_called_once_with(
+            title='Report concerns to info@hepdata.net',
+            description='conversion failed',
+        )
+
+
+def test_guess_rivet_analysis_name_from_resource():
+    submission = Mock(resources=[
+        Mock(file_type='github', file_location='https://github.com/a/b'),
+        Mock(file_type='rivet', file_location='https://rivet.hepforge.org/analyses/ATLAS_2012_I1203852'),
+    ])
+
+    with patch('hepdata.modules.converter.views.get_record_contents') as get_record_contents:
+        assert guess_rivet_analysis_name(submission) == 'ATLAS_2012_I1203852'
+
+    get_record_contents.assert_not_called()
+
+
+@pytest.mark.parametrize('record, expected', [
+    ({'inspire_id': '1487726', 'collaborations': ['ATLAS'], 'creation_date': '2016-09-27', 'year': 2017},
+     'ATLAS_2016_I1487726'),
+    ({'inspire_id': '1487726', 'collaborations': ['ATLAS', 'CMS'], 'creation_date': 'invalid', 'year': 2017},
+     'ATLASCMS_2017_I1487726'),
+    ({'inspire_id': '1487726', 'collaborations': ['ATLAS'], 'year': 2017},
+     'ATLAS_2017_I1487726'),
+    ({'inspire_id': None, 'collaborations': ['ATLAS'], 'year': 2017}, ''),
+    ({'collaborations': ['ATLAS'], 'year': 2017}, ''),
+    (None, ''),
+])
+def test_guess_rivet_analysis_name_from_record(record, expected):
+    submission = Mock(resources=[Mock(file_type='github', file_location='https://github.com/a/b')],
+                      publication_recid=12345, overall_status='finished')
+
+    with patch('hepdata.modules.converter.views.get_record_contents', return_value=record) as get_record_contents:
+        assert guess_rivet_analysis_name(submission) == expected
+
+    get_record_contents.assert_called_once_with(12345, 'finished')
 
 
 def test_download_submission_with_recid_version_access_control(app, client):
