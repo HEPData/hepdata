@@ -27,6 +27,9 @@
 from builtins import str
 import multiprocessing
 import os
+import socket
+import sys
+import threading
 import time
 from datetime import datetime
 
@@ -47,8 +50,54 @@ from hepdata.config import CFG_TMPDIR, RUN_SELENIUM_LOCALLY
 from hepdata.ext.opensearch.api import reindex_all
 from hepdata.factory import create_app
 from tests.conftest import _get_test_db_uri, get_identifiers, import_default_data
+from .live_server import ThreadedLiveServer
 
-multiprocessing.set_start_method('fork')
+
+def _live_server_scope(fixture_name, config):
+    return config.getini("live_server_scope")
+
+
+if sys.platform == "darwin":
+    @pytest.fixture(scope=_live_server_scope)
+    def live_server(request, app, pytestconfig):
+        """Use a thread-based server on macOS, where fork is unsafe."""
+        port = app.config.get("LIVESERVER_PORT")
+        if not port:
+            port = pytestconfig.getvalue("live_server_port")
+
+        if port == 0:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.bind(("", 0))
+                port = sock.getsockname()[1]
+
+        host = pytestconfig.getvalue("live_server_host")
+        original_server_name = app.config["SERVER_NAME"]
+        server_name = original_server_name or "localhost.localdomain"
+        if ":" in server_name:
+            server_name = server_name.split(":", 1)[0]
+        app.config["SERVER_NAME"] = "{}:{}".format(server_name, port)
+
+        server = ThreadedLiveServer(
+            app,
+            host,
+            port,
+            request.config.getvalue("live_server_wait"),
+            request.config.getvalue("live_server_clean_stop"),
+        )
+
+        try:
+            if request.config.getvalue("start_live_server"):
+                server.start()
+            yield server
+        finally:
+            try:
+                server.stop()
+            finally:
+                app.config["SERVER_NAME"] = original_server_name
+
+
+if sys.platform != "darwin":
+    multiprocessing.set_start_method('fork')
 
 @pytest.fixture(scope='session')
 def app(request):
@@ -67,7 +116,6 @@ def app(request):
     # as changing them later doesn't have the desired effect.
     app.config.update(dict(
         TESTING=True,
-        TEST_RUNNER="celery.contrib.test_runner.CeleryTestSuiteRunner",
         CELERY_TASK_ALWAYS_EAGER=True,
         CELERY_RESULT_BACKEND="cache",
         CELERY_CACHE_BACKEND="memory",
@@ -176,16 +224,31 @@ def env_browser(request):
     defaults to 300 (five minutes).
     """
     timeout = int(os.environ.get('E2E_WEBDRIVER_TIMEOUT', 300))
+    timeout_expired = threading.Event()
 
     def wait_kill():
         time.sleep(timeout)
         browser.quit()
 
-    def finalizer():
+    def kill_browser():
+        timeout_expired.set()
         browser.quit()
-        timeout_process.terminate()
 
-    timeout_process = multiprocessing.Process(target=wait_kill)
+    def finalizer():
+        if sys.platform == "darwin":
+            timeout_thread.cancel()
+            timeout_thread.join(timeout=5)
+            if not timeout_expired.is_set():
+                browser.quit()
+        else:
+            browser.quit()
+            timeout_process.terminate()
+
+    if sys.platform == "darwin":
+        timeout_thread = threading.Timer(timeout, kill_browser)
+        timeout_thread.daemon = True
+    else:
+        timeout_process = multiprocessing.Process(target=wait_kill)
 
     if not RUN_SELENIUM_LOCALLY:
         remote_url = "https://ondemand.eu-central-1.saucelabs.com:443/wd/hub"
@@ -232,7 +295,10 @@ def env_browser(request):
     # Add finalizer to quit the webdriver instance
     request.addfinalizer(finalizer)
 
-    timeout_process.start()
+    if sys.platform == "darwin":
+        timeout_thread.start()
+    else:
+        timeout_process.start()
     yield browser
 
     # Check browser logs before quitting

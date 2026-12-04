@@ -31,6 +31,8 @@ from invenio_db import db
 from itsdangerous import URLSafeTimedSerializer
 from flask_security import utils
 from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
 
 def test_user_registration_and_login(live_server, env_browser):
     """E2E user registration and login test."""
@@ -50,13 +52,18 @@ def test_user_registration_and_login(live_server, env_browser):
     input_email.send_keys(user_email)
     input_password.send_keys(user_password)
 
-    # 3. submit form
-    signup_form.submit()
+    # 3. wait for ALTCHA widget and submit form
+    wait = WebDriverWait(browser, 30)
+    wait.until(lambda driver: driver.execute_script(
+        "return !!customElements.get('altcha-widget') && "
+        "!!document.querySelector('form[name=register_user_form] altcha-widget')"
+    ))
+    signup_form.find_element(By.CSS_SELECTOR, 'button[type="submit"]').click()
 
     # ...and get a message saying to expect an email
-    success_element = browser.find_element(By.CSS_SELECTOR, '.alert-success')
-    assert(success_element is not None)
-    assert(success_element.text == 'Thank you. Confirmation instructions have been sent to {}.'.format(user_email))
+    expected = 'Thank you. Confirmation instructions have been sent to {}.'.format(user_email)
+    wait.until(EC.text_to_be_present_in_element((By.CSS_SELECTOR, '.alert-success'), expected))
+    assert browser.find_element(By.CSS_SELECTOR, '.alert-success').text == expected
 
     # 3.5: After registering we should not yet be logged in.
     e2e_assert(browser, not testutils.webdriver_authenticated(browser),
@@ -88,13 +95,14 @@ def test_user_registration_and_login(live_server, env_browser):
     email_confirm_form = browser.find_element(By.NAME, 'send_confirmation_form')
     # 8a. input registered info
     email_confirm_form.find_element(By.NAME, 'email').send_keys(user_email)
-    # 8b. Submit!
-    email_confirm_form.submit()
-
-    info_element = browser.find_element(By.CSS_SELECTOR, '.alert-info')
-    assert(info_element is not None)
-    assert('Confirmation instructions have been sent to %s.' % user_email
-           in info_element.text)
+    # 8b. wait for ALTCHA widget and submit form
+    wait.until(lambda driver: driver.execute_script(
+        "return !!customElements.get('altcha-widget') && "
+        "!!document.querySelector('form[name=send_confirmation_form] altcha-widget')"
+    ))
+    email_confirm_form.find_element(By.CSS_SELECTOR, 'button[type="submit"]').click()
+    expected = 'Confirmation instructions have been sent to %s.' % user_email
+    wait.until(EC.text_to_be_present_in_element((By.CSS_SELECTOR, '.alert-info'), expected))
 
     # 9a Generate a confirmation token (this is how it's done in flask_security)
     data = ['2', utils.hash_data(user_email)]

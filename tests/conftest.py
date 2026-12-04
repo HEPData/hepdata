@@ -26,6 +26,7 @@
 
 import os
 import shutil
+import tempfile
 import time
 from urllib.parse import urlparse, urlunparse
 from unittest import mock
@@ -64,7 +65,6 @@ def create_basic_app():
     app = create_app(SQLALCHEMY_DATABASE_URI=test_db_uri)
     app.config.update(dict(
         TESTING=True,
-        TEST_RUNNER="celery.contrib.test_runner.CeleryTestSuiteRunner",
         CELERY_TASK_ALWAYS_EAGER=True,
         CELERY_RESULT_BACKEND="cache",
         CELERY_CACHE_BACKEND="memory",
@@ -113,10 +113,10 @@ def setup_app(app):
 @pytest.fixture()
 def app(request):
     """Flask app fixture."""
-    app = create_basic_app()
-    app_generator = setup_app(app)
-    for app in app_generator:
-        yield app
+    with tempfile.TemporaryDirectory() as data_dir:
+        app = create_basic_app()
+        app.config['CFG_DATADIR'] = data_dir
+        yield from setup_app(app)
 
 
 @pytest.fixture()

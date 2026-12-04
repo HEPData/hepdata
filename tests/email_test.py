@@ -28,9 +28,10 @@ Used to specifically test email sending call functions.
 
 import os
 import re
+from unittest.mock import MagicMock, patch
 
 from invenio_db import db
-from unittest.mock import patch, MagicMock
+import pytest
 
 from .conftest import create_record_with_participant
 from hepdata.modules.email.api import send_cookie_email, notify_submission_created, send_reserve_email
@@ -113,6 +114,18 @@ def test_notify_submission_created(app):
 
         assert anchor_url == expected_url
         assert anchor_text == expected_url
+
+
+@pytest.mark.parametrize("fixture_run", [1, 2])
+def test_create_test_record_with_reused_timestamp(app, fixture_run):
+    """Test record creation when separate app fixtures reuse the same path."""
+    base_directory = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+    test_directory = os.path.join(base_directory, 'tests', 'test_data', 'test_submission')
+
+    with patch("tests.conftest.time.time", return_value=1796124803):
+        test_submission = create_test_record(test_directory, "todo")
+
+    assert test_submission.publication_recid
 
 
 def test_send_reserve_email(app):
