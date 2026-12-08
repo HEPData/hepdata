@@ -39,6 +39,46 @@ from hepdata.modules.theme.views import (
 )
 
 
+class TestAnalysesEndpoints:
+    """Tests for the analyses endpoints view."""
+
+    def test_configured_endpoints(self, app, monkeypatch):
+        endpoints = {
+            'Tool': {
+                'endpoint_url': 'https://example.org/analyses.json',
+                'url_template': 'https://example.org/{0}',
+                'subscribe_user_id': 123,
+                'description': 'Internal description',
+                'license': {'name': 'example'},
+            },
+            'Other': {'endpoint_url': 'https://example.org/other.json', 'url_template': ''},
+            'Missing': {},
+            'Empty': {'endpoint_url': ''},
+            'Invalid': None,
+        }
+        monkeypatch.setitem(app.config, 'ANALYSES_ENDPOINTS', endpoints)
+        with app.test_client() as client:
+            response = client.get('/analyses/endpoints')
+            assert response.status_code == 200
+            assert response.is_json
+            assert list(response.get_json()) == ['Tool', 'Other']
+            assert response.get_json() == {
+                'Tool': {
+                    'url': 'https://example.org/analyses.json',
+                    'url_template': 'https://example.org/{0}',
+                },
+                'Other': {'url': 'https://example.org/other.json'},
+            }
+
+    def test_empty_endpoints(self, app, monkeypatch):
+        monkeypatch.setitem(app.config, 'ANALYSES_ENDPOINTS', {})
+        with app.test_client() as client:
+            response = client.get('/analyses/endpoints')
+            assert response.status_code == 200
+            assert response.is_json
+            assert response.get_json() == {}
+
+
 class TestInvalidDoi:
     """Tests for the invalid_doi view."""
 

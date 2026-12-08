@@ -92,6 +92,22 @@ def analyses_schema(jsonschema):
     return jsonify(schema)
 
 
+@blueprint.route('/analyses/endpoints')
+def analyses_endpoints():
+    """Return analysis tool sources in the OpenMAPP tools format."""
+    tools = {}
+    for name, config in current_app.config['ANALYSES_ENDPOINTS'].items():
+        if not isinstance(config, dict) or not config.get('endpoint_url'):
+            continue
+        tools[str(name)] = {'url': config['endpoint_url']}
+        if config.get('url_template'):
+            tools[str(name)]['url_template'] = config['url_template']
+    return current_app.response_class(
+        current_app.json.dumps(tools, sort_keys=False),
+        mimetype='application/json',
+    )
+
+
 @blueprint.route('/cookies')
 def cookie_policy():
     return render_template('hepdata_theme/pages/cookies.html')
