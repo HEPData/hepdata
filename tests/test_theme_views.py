@@ -61,6 +61,7 @@ class TestAnalysesEndpoints:
             response = client.get('/analyses/endpoints')
             assert response.status_code == 200
             assert response.is_json
+            assert list(response.get_json()) == ['Tool', 'Other']
             assert response.get_json() == {
                 'Tool': {
                     'url': 'https://example.org/analyses.json',

@@ -102,7 +102,10 @@ def analyses_endpoints():
         tools[str(name)] = {'url': config['endpoint_url']}
         if config.get('url_template'):
             tools[str(name)]['url_template'] = config['url_template']
-    return jsonify(tools)
+    return current_app.response_class(
+        current_app.json.dumps(tools, sort_keys=False),
+        mimetype='application/json',
+    )
 
 
 @blueprint.route('/cookies')
