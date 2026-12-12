@@ -364,6 +364,9 @@ ANALYSES_ENDPOINTS = {
     'ADL': {
         'endpoint_url': 'https://raw.githubusercontent.com/ADL4HEP/ADL4Reinterpretation/main/analyses.json',
     },
+    'Contur': {
+        'endpoint_url': 'https://hepcedar.gitlab.io/contur/analyses.json',
+    }
     #'ufo': {},
     #'xfitter': {},
     #'applgrid': {},

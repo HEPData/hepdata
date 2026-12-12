@@ -20,6 +20,15 @@ CheckMATE:
 
 # Combine: # tested in test_update_delete_analyses
 
+Contur:
+  import_id: 1203852
+  counts:
+    before: 0
+    after: 1
+  test_user: null
+  url: https://hepcedar.gitlab.io/contur-webpage/datasets/index.html#current-data
+  license: GPLv3
+
 GAMBIT:
   import_id: 1847779
   counts:
