@@ -212,20 +212,22 @@ def update_analyses_single_tool(analysis_endpoint):
                             removed_resources.add(resource)
                             recids_to_reindex.append(submission.publication_recid)
                     db.session.flush()
+                    removed_ids = [resource.id for resource in removed_resources]
+                    referenced_ids = set()
+                    batch_size = 1000
+                    for i in range(0, len(removed_ids), batch_size):
+                        batch_ids = removed_ids[i:i + batch_size]
+                        for resource_column in (
+                            data_reference_link.c.dataresource_id,
+                            datafile_identifier.c.dataresource_id,
+                            DataSubmission.data_file,
+                        ):
+                            referenced_ids.update(db.session.execute(
+                                select(resource_column)
+                                .where(resource_column.in_(batch_ids)).distinct()
+                            ).scalars())
                     for resource in removed_resources:
-                        # A resource may still be linked to other submissions or tables.
-                        submission_link = db.session.execute(
-                            select(data_reference_link.c.dataresource_id)
-                            .where(data_reference_link.c.dataresource_id == resource.id).limit(1)
-                        ).first()
-                        table_link = db.session.execute(
-                            select(datafile_identifier.c.dataresource_id)
-                            .where(datafile_identifier.c.dataresource_id == resource.id).limit(1)
-                        ).first()
-                        table_data = db.session.execute(
-                            select(DataSubmission.id).where(DataSubmission.data_file == resource.id).limit(1)
-                        ).first()
-                        if not submission_link and not table_link and not table_data:
+                        if resource.id not in referenced_ids:
                             db.session.delete(resource)
                     db.session.commit()
                     if recids_to_reindex:
