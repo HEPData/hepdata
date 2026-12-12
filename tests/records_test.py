@@ -34,7 +34,7 @@ import shutil
 import tempfile
 import datetime
 
-from flask import current_app
+from flask import Flask, current_app
 from flask_login import login_user
 from invenio_accounts.models import User
 from invenio_db import db
@@ -68,7 +68,7 @@ from hepdata.modules.records.views import set_data_review_status, get_observer_d
     get_data_reviews_for_record, add_data_review_messsage, add_resource, get_all_review_messages
 from hepdata.modules.submission.models import HEPSubmission, DataReview, \
     DataSubmission, DataResource, License, RecordVersionCommitMessage, RelatedRecid, RelatedTable, SubmissionObserver, \
-    Message, ReviewConversationArchive
+    Message, ReviewConversationArchive, data_reference_link, datafile_identifier
 from hepdata.modules.submission.views import process_submission_payload
 from hepdata.modules.submission.api import get_latest_hepsubmission, get_or_create_submission_observer
 from tests.conftest import TEST_EMAIL, create_test_record, create_blank_test_record
@@ -1564,37 +1564,36 @@ def test_update_delete_analyses(app):
     ],
     ids=["schema_0_1_0", "schema_1_0_0"],
 )
-def test_update_analyses_no_new_resource(app, response_json):
+def test_update_analyses_no_new_resource(analyses_sqlite_app, response_json):
     """
-    Tests that existing analysis URLs are correctly removed from the stale-candidate working list
-    for both legacy and >=1.0.0 schemas (no new resource should be added).
+    Existing analysis resources are retained for both schema versions.
     """
-    with app.app_context():
+    with analyses_sqlite_app.app_context():
         current_app.config["ANALYSES_ENDPOINTS"]["TestAnalysis"] = {
             "endpoint_url": "https://example.org/analyses.json",
             "url_template": "https://example.org/{}",
         }
 
-        # This list acts as the stale-candidate working list.
-        analysis_resources = [SimpleNamespace(file_location="https://example.org/ANA_1")]
+        resource = SimpleNamespace(file_location="https://example.org/ANA_1")
+        submission = SimpleNamespace(id=1, publication_recid=1, version=1, resources=[resource])
+        analysis_resources = [(submission, resource)]
 
         response = Mock(ok=True)
         response.json.return_value = response_json
 
         execute_result = Mock()
-        execute_result.scalars.return_value.all.return_value = analysis_resources
-
-        submission = SimpleNamespace(publication_recid=1, version=1, resources=[])
+        execute_result.all.return_value = analysis_resources
 
         with patch("hepdata.modules.records.utils.analyses.resilient_requests", return_value=response), \
              patch("hepdata.modules.records.utils.analyses.test_analyses_schema"), \
              patch("hepdata.modules.records.utils.analyses.get_latest_hepsubmission", return_value=submission), \
              patch("hepdata.modules.records.utils.analyses.db.session.execute", return_value=execute_result), \
+             patch("hepdata.modules.records.utils.analyses.db.session.flush"), \
+             patch("hepdata.modules.records.utils.analyses.db.session.commit"), \
              patch("hepdata.modules.records.utils.analyses.is_resource_added_to_submission", return_value=True):
             update_analyses_single_tool("TestAnalysis")
 
-        assert analysis_resources == []
-        assert submission.resources == []
+        assert submission.resources == [resource]
 
 
 @pytest.mark.parametrize(
@@ -1613,9 +1612,9 @@ def test_update_analyses_no_new_resource(app, response_json):
     ],
     ids=["schema_0_1_0", "schema_1_0_0"],
 )
-def test_update_analyses_single_tool_indexes_after_new_resource(app, response_json):
+def test_update_analyses_single_tool_indexes_after_new_resource(analyses_sqlite_app, response_json):
     """New analysis resources should trigger indexing before keyword refresh."""
-    with app.app_context():
+    with analyses_sqlite_app.app_context():
         current_app.config["ANALYSES_ENDPOINTS"]["TestAnalysis"] = {
             "endpoint_url": "https://example.org/analyses.json",
             "url_template": "https://example.org/{}",
@@ -1624,10 +1623,10 @@ def test_update_analyses_single_tool_indexes_after_new_resource(app, response_js
         response = Mock(ok=True)
         response.json.return_value = response_json
 
-        submission = SimpleNamespace(publication_recid=1, version=1, resources=[])
+        submission = SimpleNamespace(id=1, publication_recid=1, version=1, resources=[])
         latest_submission = SimpleNamespace(publication_recid=1, version=1)
         execute_result = Mock()
-        execute_result.scalars.return_value.all.return_value = []
+        execute_result.all.return_value = []
 
         call_sequence = []
 
@@ -1651,6 +1650,131 @@ def test_update_analyses_single_tool_indexes_after_new_resource(app, response_js
 
         assert len(submission.resources) == 1
         assert call_sequence == [("index", [1], None), ("push", [1], None)]
+
+
+@pytest.fixture
+def analyses_sqlite_app():
+    app = Flask(__name__)
+    app.config.update(
+        SQLALCHEMY_DATABASE_URI="sqlite://",
+        ANALYSES_ENDPOINTS={
+            "TestAnalysis": {
+                "endpoint_url": "https://example.org/analyses.json",
+                "url_template": "https://example.org/{}",
+            },
+        },
+    )
+    db.init_app(app)
+    with app.app_context():
+        db.metadata.create_all(bind=db.engine, tables=[
+            HEPSubmission.__table__, DataResource.__table__, DataSubmission.__table__,
+            data_reference_link, datafile_identifier,
+        ])
+        yield app
+        db.session.remove()
+        db.engine.dispose()
+
+
+@pytest.mark.parametrize("schema_version", ["0.1.0", "1.0.0"])
+@pytest.mark.parametrize("shared_row", [False, True])
+def test_update_analyses_shared_url(analyses_sqlite_app, monkeypatch, schema_version, shared_row):
+    """Reconcile the same URL independently for each submission."""
+    with analyses_sqlite_app.app_context():
+        first = HEPSubmission(publication_recid=1, inspire_id="123", version=1, overall_status="finished")
+        second = HEPSubmission(publication_recid=2, inspire_id="456", version=2, overall_status="finished")
+        old = HEPSubmission(publication_recid=2, inspire_id="456", version=1, overall_status="finished")
+        db.session.add_all([first, second, old])
+        db.session.commit()
+
+        def payload(ids):
+            if schema_version == "0.1.0":
+                return {str(inspire_id): ["shared"] for inspire_id in ids}
+            return {
+                "schema_version": "1.0.0",
+                "tool": "TestAnalysis",
+                "version": "1",
+                "date_created": "2026-01-01T00:00:00Z",
+                "url_templates": {"main_url": "https://example.org/{name}"},
+                "analyses": [
+                    {"inspire_id": inspire_id, "implementations": [{"name": "shared"}]}
+                    for inspire_id in ids
+                ],
+                "implementations_description": "Example implementations",
+            }
+
+        response = Mock(ok=True)
+        response.json.return_value = payload([123, 456])
+        monkeypatch.setattr("hepdata.modules.records.utils.analyses.resilient_requests", lambda *args: response)
+        index = Mock()
+        keywords = Mock()
+        monkeypatch.setattr("hepdata.modules.records.utils.analyses.index_record_ids", index)
+        monkeypatch.setattr("hepdata.modules.records.utils.analyses.push_data_keywords", keywords)
+
+        update_analyses_single_tool("TestAnalysis")
+        assert len(first.resources) == len(second.resources) == 1
+        assert first.resources[0].file_location == second.resources[0].file_location == "https://example.org/shared"
+        first_id = first.resources[0].id
+        second_id = second.resources[0].id
+        assert first_id != second_id
+
+        old_resource = DataResource(file_location="https://example.org/old", file_type="TestAnalysis")
+        local_resource = DataResource(file_location="local-analysis.dat", file_type="TestAnalysis")
+        old.resources.append(old_resource)
+        second.resources.append(local_resource)
+        if shared_row:
+            obsolete = second.resources.pop(0)
+            db.session.delete(obsolete)
+            second.resources.append(first.resources[0])
+            old.resources.append(first.resources[0])
+        db.session.commit()
+        old_id = old_resource.id
+        local_id = local_resource.id
+
+        index.reset_mock()
+        keywords.reset_mock()
+        update_analyses_single_tool("TestAnalysis")
+        assert len(first.resources) == 1
+        assert len(second.resources) == 2
+        index.assert_not_called()
+        keywords.assert_not_called()
+
+        response.json.return_value = payload([123])
+        update_analyses_single_tool("TestAnalysis")
+        assert [resource.id for resource in first.resources] == [first_id]
+        assert [resource.id for resource in second.resources] == [local_id]
+        assert db.session.get(DataResource, first_id) is not None
+        assert db.session.get(DataResource, second_id) is None
+        assert {resource.id for resource in old.resources} == ({old_id, first_id} if shared_row else {old_id})
+        index.assert_called_once_with([2])
+        keywords.assert_called_once_with(pub_ids=[2])
+
+
+def test_update_analyses_preserves_table_resources(analyses_sqlite_app, monkeypatch):
+    """Removing a stale submission link must not delete table resources."""
+    with analyses_sqlite_app.app_context():
+        submission = HEPSubmission(publication_recid=1, inspire_id="123", version=1, overall_status="finished")
+        main_file = DataResource(file_location="https://example.org/main", file_type="TestAnalysis")
+        table_resource = DataResource(file_location="https://example.org/table", file_type="TestAnalysis")
+        submission.resources.extend([main_file, table_resource])
+        db.session.add(submission)
+        db.session.flush()
+        table = DataSubmission(data_file=main_file.id, resources=[table_resource])
+        db.session.add(table)
+        db.session.commit()
+        main_id, resource_id = main_file.id, table_resource.id
+
+        response = Mock(ok=True)
+        response.json.return_value = {"123": ["current"]}
+        monkeypatch.setattr("hepdata.modules.records.utils.analyses.resilient_requests", lambda *args: response)
+        monkeypatch.setattr("hepdata.modules.records.utils.analyses.index_record_ids", Mock())
+        monkeypatch.setattr("hepdata.modules.records.utils.analyses.push_data_keywords", Mock())
+
+        update_analyses_single_tool("TestAnalysis")
+        assert [resource.file_location for resource in submission.resources] == ["https://example.org/current"]
+        assert db.session.get(DataResource, main_id) is not None
+        assert db.session.get(DataResource, resource_id) is not None
+        assert table.data_file == main_id
+        assert [resource.id for resource in table.resources] == [resource_id]
 
 
 def test_add_resource_indexes_before_push_data_keywords(app, mocker):
