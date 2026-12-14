@@ -55,7 +55,7 @@ HEPDATA.file_type_to_details = {
   "combine": {"icon": "area-chart", "description": "Combine Analysis"},
   "gambit": {"icon": "area-chart", "description": "GAMBIT Analysis"},
   "adl": {"icon": "area-chart", "description": "ADL/CutLang Implementation"},
-  "contur": {"icon": "area-chart", "description": "Contur Analysis"},
+  "contur": {"icon": "area-chart", "description": "Measurement used by Contur"},
   "xfitter": {"icon": "area-chart", "description": "xFitter Analysis"},
   "applgrid": {"icon": "area-chart", "description": "APPLgrid Analysis"},
   "ufo": {"icon": "rocket", "description": "Universal Feynrules Output (UFO)"},
