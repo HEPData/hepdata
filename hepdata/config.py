@@ -302,17 +302,13 @@ CERN_APP_OPENID_CREDENTIALS = dict(
     consumer_secret="CHANGE_ME",
 )
 
-CERN_REMOTE_APP = copy.deepcopy(cern_openid.REMOTE_REST_APP)
-
 #: Definition of OAuth client applications.
-OAUTHCLIENT_REST_REMOTE_APPS = dict(
-   cern_openid=CERN_REMOTE_APP,
-)
 
-OAUTHCLIENT_REMOTE_APPS = dict(
-    orcid=ORCID_REMOTE_APP,
-    cern_openid=CERN_REMOTE_APP
-)
+CERN_REMOTE_APP = copy.deepcopy(cern_openid.REMOTE_APP)
+CERN_REST_REMOTE_APP = copy.deepcopy(cern_openid.REMOTE_REST_APP)
+
+OAUTHCLIENT_REMOTE_APPS = dict(orcid=ORCID_REMOTE_APP, cern_openid=CERN_REMOTE_APP)
+OAUTHCLIENT_REST_REMOTE_APPS = dict(cern_openid=CERN_REST_REMOTE_APP)
 
 ADMIN_APPNAME = "HEPData"
 
