@@ -18,6 +18,15 @@ CheckMATE:
   url: https://github.com/CheckMATE2/checkmate2/tree/master/tools/analysis/src/analyses/ATLAS_13TeV/atlas_2102_10874.cc
   license: null
 
+Contur:
+  import_id: 2765017
+  counts:
+    before: 0
+    after: 1
+  test_user: null
+  url: https://hepcedar.gitlab.io/contur-webpage/datasets/index.html#current-data
+  license: null
+
 # Combine: # tested in test_update_delete_analyses
 
 GAMBIT:
