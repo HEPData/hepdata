@@ -35,7 +35,9 @@ import jsonschema
 
 from hepdata.ext.opensearch.api import index_record_ids, push_data_keywords
 from hepdata.modules.submission.api import get_latest_hepsubmission, is_resource_added_to_submission
-from hepdata.modules.submission.models import DataResource, HEPSubmission, data_reference_link
+from hepdata.modules.submission.models import (
+    DataResource, DataSubmission, HEPSubmission, data_reference_link, datafile_identifier,
+)
 from hepdata.utils.users import get_user_from_id
 from hepdata.modules.records.subscribers.rest import subscribe
 from hepdata.modules.records.subscribers.api import is_current_user_subscribed_to_record
@@ -72,8 +74,12 @@ def update_analyses_single_tool(analysis_endpoint):
         if response.ok:
 
             analysis_resources = db.session.execute(
-                select(DataResource).filter_by(file_type=analysis_endpoint)
-            ).scalars().all()
+                select(HEPSubmission, DataResource)
+                .join(data_reference_link, data_reference_link.c.submission_id == HEPSubmission.id)
+                .join(DataResource, DataResource.id == data_reference_link.c.dataresource_id)
+                .where(DataResource.file_type == analysis_endpoint)
+            ).all()
+            expected_resources = set()
 
             r_json = response.json()
 
@@ -96,6 +102,7 @@ def update_analyses_single_tool(analysis_endpoint):
 
                         for analysis in analyses[record]:
                             _resource_url = endpoints[analysis_endpoint]["url_template"].format(analysis)
+                            expected_resources.add((submission.id, _resource_url))
 
                             if not is_resource_added_to_submission(submission.publication_recid, submission.version,
                                                                 _resource_url):
@@ -116,13 +123,6 @@ def update_analyses_single_tool(analysis_endpoint):
 
                                 submission.resources.append(new_resource)
                                 num_new_resources += 1
-
-                            else:
-
-                                # Remove resources from 'analysis_resources' list.
-                                resources = list(filter(lambda a: a.file_location == _resource_url, analysis_resources))
-                                for resource in resources:
-                                    analysis_resources.remove(resource)
 
                         if num_new_resources:
 
@@ -152,6 +152,7 @@ def update_analyses_single_tool(analysis_endpoint):
 
                         for implementation in ana["implementations"]:
                             _resource_url = r_json["url_templates"]["main_url"].format(**implementation)
+                            expected_resources.add((submission.id, _resource_url))
 
                             if not is_resource_added_to_submission(submission.publication_recid, submission.version,
                                                                 _resource_url):
@@ -172,13 +173,6 @@ def update_analyses_single_tool(analysis_endpoint):
                                 submission.resources.append(new_resource)
                                 num_new_resources += 1
 
-                            else:
-
-                                # Remove resources from 'analysis_resources' list.
-                                resources = list(filter(lambda a: a.file_location == _resource_url, analysis_resources))
-                                for resource in resources:
-                                    analysis_resources.remove(resource)
-
                         if num_new_resources:
 
                             try:
@@ -197,29 +191,44 @@ def update_analyses_single_tool(analysis_endpoint):
                             analysis_endpoint, inspire_id))
 
             if analysis_resources:
-                # Extra resources that were not found in the analyses JSON file.
-                # Need to delete extra resources then reindex affected submissions.
-                # Only take action if latest version is finished (most important case).
+                # Remove stale links only from the latest finished submission version.
                 try:
                     recids_to_reindex = []
-                    for extra_analysis_resource in analysis_resources:
-                        if not extra_analysis_resource.file_location.lower().startswith('http'):
+                    removed_resources = set()
+                    for submission, resource in analysis_resources:
+                        if (submission.id, resource.file_location) in expected_resources:
+                            continue
+                        if not resource.file_location.lower().startswith('http'):
                             continue  # don't delete local files from database
 
-                        query = select(data_reference_link.columns.submission_id).where(data_reference_link.columns.dataresource_id == extra_analysis_resource.id)
-                        results = db.session.execute(query)
-                        for result in results:
-                            submission_id = result[0]
-                        submission = HEPSubmission.query.filter_by(id=submission_id).first()
                         latest_submission = get_latest_hepsubmission(
                             publication_recid=submission.publication_recid, overall_status='finished'
                         )
-                        if submission and latest_submission and submission.version == latest_submission.version:
+                        if latest_submission and submission.id == latest_submission.id:
                             log.info('Removing {} analysis with URL {} from submission {} version {}'
-                                        .format(analysis_endpoint, extra_analysis_resource.file_location,
+                                        .format(analysis_endpoint, resource.file_location,
                                                 submission.publication_recid, submission.version))
-                            db.session.delete(extra_analysis_resource)
+                            submission.resources.remove(resource)
+                            removed_resources.add(resource)
                             recids_to_reindex.append(submission.publication_recid)
+                    db.session.flush()
+                    removed_ids = [resource.id for resource in removed_resources]
+                    referenced_ids = set()
+                    batch_size = 1000
+                    for i in range(0, len(removed_ids), batch_size):
+                        batch_ids = removed_ids[i:i + batch_size]
+                        for resource_column in (
+                            data_reference_link.c.dataresource_id,
+                            datafile_identifier.c.dataresource_id,
+                            DataSubmission.data_file,
+                        ):
+                            referenced_ids.update(db.session.execute(
+                                select(resource_column)
+                                .where(resource_column.in_(batch_ids)).distinct()
+                            ).scalars())
+                    for resource in removed_resources:
+                        if resource.id not in referenced_ids:
+                            db.session.delete(resource)
                     db.session.commit()
                     if recids_to_reindex:
                         unique_recids = list(set(recids_to_reindex))  # remove duplicates before indexing
