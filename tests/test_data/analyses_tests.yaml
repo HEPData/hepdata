@@ -26,7 +26,7 @@ Contur:
     before: 0
     after: 1
   test_user: null
-  url: https://hepcedar.gitlab.io/contur-webpage/datasets/index.html#current-data
+  url: https://hepcedar.gitlab.io/contur-webpage/datasets/index.html#ATLAS_2012_I1203852
   license: GPLv3
 
 GAMBIT:
