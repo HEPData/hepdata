@@ -710,31 +710,40 @@ def test_workspace_explorer_links(app, live_server, admin_idx, logged_in_browser
         record_url = flask.url_for('hepdata_records.get_metadata_by_alternative_id',
                                    recid=submission.publication_recid, _external=True)
 
-        for workspace_types in (['HistFactory'], ['HistFactory', 'HS3'], []):
-            monkeypatch.setitem(app.config, 'WORKSPACE_EXPLORER_TYPES', workspace_types)
-            browser.get(record_url)
-            browser.find_element(By.ID, 'show_all_resources').click()
-            WebDriverWait(browser, 10).until(
-                lambda driver: len(driver.find_elements(
-                    By.XPATH, "//div[@id='resource-list']//a[text()='Download']"
-                )) == 2
-            )
-            links = browser.find_elements(By.XPATH, "//div[@id='resource-list']//a[text()='Visualise']")
-            expected_urls = {
-                f"https://workspaceexplorer.app.cern.ch/?resource_id={resource_ids[file_type]}"
-                for file_type in workspace_types
-            }
-            assert {link.get_attribute('href') for link in links} == expected_urls
+        monkeypatch.setattr(live_server, 'clean_stop', True)
+        with monkeypatch.context() as config_patch:
+            try:
+                for workspace_types in (['HistFactory'], ['HistFactory', 'HS3'], []):
+                    live_server.stop()
+                    config_patch.setitem(app.config, 'WORKSPACE_EXPLORER_TYPES', workspace_types)
+                    live_server.start()
+                    browser.get(record_url)
+                    browser.find_element(By.ID, 'show_all_resources').click()
+                    WebDriverWait(browser, 10).until(
+                        lambda driver: len(driver.find_elements(
+                            By.XPATH, "//div[@id='resource-list']//a[text()='Download']"
+                        )) == 2
+                    )
+                    links = browser.find_elements(By.XPATH, "//div[@id='resource-list']//a[text()='Visualise']")
+                    expected_urls = {
+                        f"https://workspaceexplorer.app.cern.ch/?resource_id={resource_ids[file_type]}"
+                        for file_type in workspace_types
+                    }
+                    assert {link.get_attribute('href') for link in links} == expected_urls
 
-            for file_type in ('HistFactory', 'HS3'):
-                browser.get(flask.url_for('hepdata_records.get_resource',
-                                          resource_id=resource_ids[file_type], landing_page=True,
-                                          _external=True))
-                links = browser.find_elements(By.XPATH, "//div[@class='resource-details']//a[text()='Visualise']")
-                assert [link.get_attribute('href') for link in links] == (
-                    [f"https://workspaceexplorer.app.cern.ch/?resource_id={resource_ids[file_type]}"]
-                    if file_type in workspace_types else []
-                )
+                    for file_type in ('HistFactory', 'HS3'):
+                        browser.get(flask.url_for('hepdata_records.get_resource',
+                                                  resource_id=resource_ids[file_type], landing_page=True,
+                                                  _external=True))
+                        links = browser.find_elements(By.XPATH, "//div[@id='hepdata_table_detail']//a[text()='Visualise']")
+                        assert [link.get_attribute('href') for link in links] == (
+                            [f"https://workspaceexplorer.app.cern.ch/?resource_id={resource_ids[file_type]}"]
+                            if file_type in workspace_types else []
+                        )
+            finally:
+                live_server.stop()
+                config_patch.undo()
+                live_server.start()
 
 
 def test_large_file_load(app, live_server, admin_idx, logged_in_browser):
