@@ -60,6 +60,9 @@
       {% if ctx.display_type != 'link' %}
         <p><a target="_new" class="btn btn-primary" href="{{ctx.content_url}}"><i class="fa fa-download"></i> Download</a></p>
       {% endif %}
+      {% if ctx.resource.file_type in config['WORKSPACE_EXPLORER_TYPES'] %}
+        <p><a target="_new" class="btn btn-primary" href="https://workspaceexplorer.app.cern.ch/?resource_id={{ ctx.resource.id }}">Visualise</a></p>
+      {% endif %}
   </div>
 
 </div>

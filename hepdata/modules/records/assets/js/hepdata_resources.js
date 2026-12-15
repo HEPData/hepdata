@@ -47,7 +47,6 @@ HEPDATA.hepdata_resources = (function () {
 
       resource_item.append("div").html(function (d) {
         if ('preview_location' in d) {
-          d.file_type = 'image';
           return '<img src="' + d.preview_location + key_append + '" width="110px"/>';
         } else {
           return '<i class="fa fa-' + HEPDATA.map_file_type_to_property(d.file_type, 'icon') + '"></i>';
@@ -55,7 +54,7 @@ HEPDATA.hepdata_resources = (function () {
       });
 
       resource_item.append("h4").text(function (d) {
-        return HEPDATA.map_file_type_to_property(d.file_type, 'description');
+        return HEPDATA.map_file_type_to_property('preview_location' in d ? 'image' : d.file_type, 'description');
       });
 
       resource_item.append("p").text(function (d) {
@@ -112,6 +111,16 @@ HEPDATA.hepdata_resources = (function () {
         }
         return "View Resource";
       });
+
+      resource_item.filter(function (d) {
+        return HEPDATA.workspace_explorer_types.indexOf(d.file_type) !== -1;
+      }).append("p").append("a")
+        .attr('target', '_new')
+        .attr("class", "btn btn-primary btn-sm")
+        .attr("href", function (d) {
+          return 'https://workspaceexplorer.app.cern.ch/?resource_id=' + encodeURIComponent(d.id);
+        })
+        .text("Visualise");
 
       HEPDATA.typeset([d3.select("#resourceModal").node()]);
      });

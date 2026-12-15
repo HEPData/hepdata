@@ -7,6 +7,31 @@ from flask import Flask, request
 from hepdata.modules.records.views import get_metadata_by_alternative_id
 
 
+@pytest.mark.parametrize(
+    'file_type, workspace_types, expected',
+    [
+        ('HistFactory', ['HistFactory'], True),
+        ('HS3', ['HistFactory'], False),
+        ('HS3', ['HistFactory', 'HS3'], True),
+        ('HistFactory', [], False),
+    ],
+)
+def test_resource_details_workspace_explorer(app, file_type, workspace_types, expected):
+    from flask import render_template
+
+    ctx = {
+        'resource': {'id': 42, 'file_type': file_type},
+        'display_type': 'code',
+        'content_url': '/download',
+    }
+    with app.test_request_context():
+        app.config['WORKSPACE_EXPLORER_TYPES'] = workspace_types
+        html = render_template('hepdata_records/components/resource_details.html', ctx=ctx)
+
+    assert ('https://workspaceexplorer.app.cern.ch/?resource_id=42' in html) == expected
+    assert 'Download</a>' in html
+
+
 class TestGetMetadataByAlternativeId:
     """Test cases for get_metadata_by_alternative_id function."""
 
