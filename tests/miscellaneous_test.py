@@ -96,6 +96,9 @@ SRs</a> </li><li><a href=\"89413?version=1&amp;table=Backgroundfit3\">inclusive 
             ("<img src=x onerror=alert(1)>", "&lt;img src=x onerror=alert(1)&gt;"),
             ("<a href=\"javascript:alert(1)\">x</a>", "<a>x</a>"),
             ("<p onclick=\"x()\">para</p>", "<p>para</p>"),
+            ("Bins of <p-value> and <b^2>", "Bins of &lt;p-value&gt; and &lt;b^2&gt;"),
+            ("<p title=\"x\" lang=\"en\">text</p>", "<p>text</p>"),
+            ("Results for 2<b", "Results for 2&lt;b"),
             (None, None)
         ]
 
@@ -113,6 +116,12 @@ SRs</a> </li><li><a href=\"89413?version=1&amp;table=Backgroundfit3\">inclusive 
         assert(sanitize_html("<a href=\"89413?version=1&amp;table=Backgroundfit3\">inclusive SF-0J SRs</a>",
                              attributes=["title"])
                == "<a>inclusive SF-0J SRs</a>")
+        assert(sanitize_html("<p title=\"x\" lang=\"en\">text</p>", attributes=[])
+               == "<p>text</p>")
+        assert(sanitize_html("<abbr title=\"t\" lang=\"en\">x</abbr>", attributes={"*": ["lang"]})
+               == "<abbr lang=\"en\">x</abbr>")
+        assert(sanitize_html("Results for 2<b", strip=True) == "Results for 2&lt;b")
+        assert(sanitize_html("x <//> y", strip=True) == "x &lt;//&gt; y")
         assert(sanitize_html(test_cases[1][0], tags={}, strip=True)
                == "Dphi correlation functions for 0.15&lt;pT&lt;4 GEV/c and 4&lt;p_T^trig&lt;6 GEV/c.")
 

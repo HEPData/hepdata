@@ -69,14 +69,24 @@ def sanitize_html(value, tags=None, attributes=None, strip=False):
     else:
         # a list of attribute names applies to every allowed tag
         attributes = {tag: set(attributes) for tag in tags}
+    # nh3 allows "lang" and "title" on every tag unless "*" is given
+    attributes.setdefault('*', set())
 
     if not strip:
         # nh3 always removes tags that are not allowed. To show them as text
         # instead (e.g. "<pT>" in a description), escape every "<" that does not
-        # start an allowed tag or a comment before cleaning.
+        # start a complete allowed tag or a comment before cleaning. The tag
+        # name ends where HTML ends it, so "<p-foo>" is not taken for "<p>".
         allowed = '|'.join(sorted(re.escape(tag) for tag in tags))
-        pattern = r'<(?!/?(?:%s)\b|!--)' % allowed if allowed else r'<(?!!--)'
+        if allowed:
+            pattern = r'<(?!/?(?:%s)(?:[\t\n\f\r /][^<>]*)?>|!--)' % allowed
+        else:
+            pattern = r'<(?!!--)'
         escaped = re.sub(pattern, '&lt;', escaped, flags=re.IGNORECASE)
+    else:
+        # a "<" that does not start a closed tag (e.g. "a <b" at the end, or
+        # "<//>") is text, as with bleach
+        escaped = re.sub(r'<(?!/?[a-zA-Z][^<>]*>|!--)', '&lt;', escaped)
 
     cleaned = nh3.clean(
         escaped,
