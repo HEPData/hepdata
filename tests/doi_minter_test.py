@@ -17,7 +17,7 @@ from hepdata.modules.records.utils.doi_minter import get_or_create_doi, register
     generate_doi_for_table, generate_dois_for_submission, \
     reserve_dois_for_data_submissions, reserve_doi_for_hepsubmission, \
     _get_submission_file_resources, get_license_for_datacite, _get_datacite_schema, _validate_datacite_xml, \
-    create_data_doi, create_resource_doi
+    _remove_control_characters,     create_data_doi, create_resource_doi
 from hepdata.modules.records.utils.submission import get_or_create_hepsubmission
 from hepdata.modules.records.utils.workflow import create_record
 from hepdata.modules.submission.models import DataSubmission, HEPSubmission, DataResource
@@ -829,6 +829,39 @@ def test_validate_datacite_xml_invalid(caplog):
     assert result is False
     assert 'DataCite XML validation failed' in caplog.text
     assert '10.17182/hepdata.test' in caplog.text
+
+
+def test_remove_control_characters():
+    """Control characters other than whitespace are removed (#942)."""
+    # what YAML makes of LaTeX with unescaped backslashes: \b, \a, \f and \v
+    text = "$t\bar{t}$ \as \frac{1}{2} \varphi\n\tnext line\r\n"
+    assert _remove_control_characters(text) == "$tar{t}$ s rac{1}{2} arphi\n\tnext line\r\n"
+    assert _remove_control_characters("plain text") == "plain text"
+
+
+def test_validate_datacite_xml_with_control_characters():
+    """XML with a backspace fails validation until the control characters are removed."""
+    xml = """<resource xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                       xmlns="http://datacite.org/schema/kernel-4"
+                       xsi:schemaLocation="http://datacite.org/schema/kernel-4
+                       https://schema.datacite.org/meta/kernel-4.6/metadata.xsd">
+        <identifier identifierType="DOI">10.17182/hepdata.test</identifier>
+        <creators>
+            <creator>
+                <creatorName nameType="Organizational">Test Collaboration</creatorName>
+            </creator>
+        </creators>
+        <titles>
+            <title>Cross section for $t\bar{t}$ production</title>
+        </titles>
+        <publisher>HEPData</publisher>
+        <publicationYear>2024</publicationYear>
+        <resourceType resourceTypeGeneral="Dataset">Dataset</resourceType>
+    </resource>"""
+
+    assert "\b" in xml
+    assert _validate_datacite_xml(xml, '10.17182/hepdata.test') is False
+    assert _validate_datacite_xml(_remove_control_characters(xml), '10.17182/hepdata.test') is True
 
 
 def test_validate_datacite_xml_no_schema(mocker, caplog):
