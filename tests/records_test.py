@@ -109,6 +109,22 @@ def test_get_record(app, client):
         assert (content is not None)
 
 
+def test_get_latest_checks_n(app, client, mocker):
+    mock_latest = mocker.patch('hepdata.modules.records.views.get_n_latest_records', return_value=[])
+    with app.app_context():
+        for n in ['-5', '12000', '10001', 'abc', '2.5', '']:
+            response = client.get(f'/record/latest?n={n}')
+            assert response.status_code == 400
+            assert response.json == {"error": "n must be an integer between 0 and 10000."}
+        mock_latest.assert_not_called()
+
+        for query in ['', '?n=0', '?n=10000']:
+            response = client.get(f'/record/latest{query}')
+            assert response.status_code == 200
+            assert response.json == {"latest": []}
+        assert [c.args[0] for c in mock_latest.call_args_list] == [3, 0, 10000]
+
+
 def test_get_record_contents(app, load_default_data, identifiers):
     # Status finished - should use OS to get results
     record1 = get_record_contents(1, status='finished')

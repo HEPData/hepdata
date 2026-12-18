@@ -263,10 +263,16 @@ def get_latest():
     """
     Returns the N latest records from the database.
 
-    :param n:
-    :return:
+    :param n: number of records, an integer from 0 to 10000 (default 3)
+    :return: JSON with the latest records, or a JSON error (status 400) if n is not valid
     """
-    n = int(request.args.get('n', 3))
+    n = request.args.get('n', 3)
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        n = None
+    if n is None or not 0 <= n <= 10000:
+        return jsonify({"error": "n must be an integer between 0 and 10000."}), 400
     latest_records = get_n_latest_records(n)
     result = {"latest": []}
     for record in latest_records:
