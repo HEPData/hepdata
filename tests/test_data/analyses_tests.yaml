@@ -84,5 +84,5 @@ SModelS:
   test_user:
     email: test1@test.com
     id: 7766
-  url: https://github.com/SModelS/smodels-database-release/tree/main/13TeV/ATLAS/ATLAS-EXOT-2018-06-eff/
+  url: https://github.com/SModelS/smodels-database-release/tree/main/13TeV/ATLAS/ATLAS-EXOT-2018-06/
   license: cc-by-4.0
