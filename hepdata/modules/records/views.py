@@ -51,6 +51,7 @@ from hepdata.modules.records.api import request, determine_user_privileges, rend
     user_allowed_to_perform_action, OrderedDict, query_messages_for_data_review, returns_json, \
     process_payload, has_upload_permissions, has_coordinator_permissions, create_new_version, format_resource, \
     should_send_json_ld, JSON_LD_MIMETYPES, get_resource_mimetype, get_table_data_list
+from hepdata.modules.search.config import OPENSEARCH_MAX_RESULT_WINDOW
 from hepdata.modules.submission.api import get_submission_participants_for_record, get_or_create_submission_observer
 from hepdata.modules.submission.models import HEPSubmission, DataSubmission, \
     DataResource, DataReview, Message, Question, ReviewConversationArchive
@@ -263,7 +264,7 @@ def get_latest():
     """
     Returns the N latest records from the database.
 
-    :param n: number of records, an integer from 0 to 10000 (default 3)
+    :param n: number of records, an integer from 0 to OPENSEARCH_MAX_RESULT_WINDOW (default 3)
     :return: JSON with the latest records, or a JSON error (status 400) if n is not valid
     """
     n = request.args.get('n', 3)
@@ -271,8 +272,8 @@ def get_latest():
         n = int(n)
     except (TypeError, ValueError):
         n = None
-    if n is None or not 0 <= n <= 10000:
-        return jsonify({"error": "n must be an integer between 0 and 10000."}), 400
+    if n is None or not 0 <= n <= OPENSEARCH_MAX_RESULT_WINDOW:
+        return jsonify({"error": f"n must be an integer between 0 and {OPENSEARCH_MAX_RESULT_WINDOW}."}), 400
     latest_records = get_n_latest_records(n)
     result = {"latest": []}
     for record in latest_records:
