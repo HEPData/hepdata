@@ -22,7 +22,7 @@
 
 import re
 
-import bleach
+import nh3
 from flask import current_app
 
 
@@ -54,7 +54,7 @@ def sanitize_html(value, tags=None, attributes=None, strip=False):
     value = value.strip()
 
     # Look for conditions like v1<x<v2 which look like invalid HTML,
-    # and escape them before running bleach
+    # and escape them before cleaning
     p = re.compile('<([^>]*?)<')
     escaped = p.sub(r'&lt;\1&lt;', value)
 
@@ -63,11 +63,37 @@ def sanitize_html(value, tags=None, attributes=None, strip=False):
     attributes = attributes if attributes is not None \
         else current_app.config.get('ALLOWED_HTML_ATTRS', {})
 
-    cleaned = bleach.clean(
+    tags = set(tags)
+    if isinstance(attributes, dict):
+        attributes = {tag: set(names) for tag, names in attributes.items()}
+    else:
+        # a list of attribute names applies to every allowed tag
+        attributes = {tag: set(attributes) for tag in tags}
+    # nh3 allows "lang" and "title" on every tag unless "*" is given
+    attributes.setdefault('*', set())
+
+    if not strip:
+        # nh3 always removes tags that are not allowed. To show them as text
+        # instead (e.g. "<pT>" in a description), escape every "<" that does not
+        # start a complete allowed tag or a comment before cleaning. The tag
+        # name ends where HTML ends it, so "<p-foo>" is not taken for "<p>".
+        allowed = '|'.join(sorted(re.escape(tag) for tag in tags))
+        if allowed:
+            pattern = r'<(?!/?(?:%s)(?:[\t\n\f\r /][^<>]*)?>|!--)' % allowed
+        else:
+            pattern = r'<(?!!--)'
+        escaped = re.sub(pattern, '&lt;', escaped, flags=re.IGNORECASE)
+    else:
+        # a "<" that does not start a closed tag (e.g. "a <b" at the end, or
+        # "<//>") is text, as with bleach
+        escaped = re.sub(r'<(?!/?[a-zA-Z][^<>]*>|!--)', '&lt;', escaped)
+
+    cleaned = nh3.clean(
         escaped,
         tags=tags,
         attributes=attributes,
-        strip=strip
+        clean_content_tags=set(),  # keep the text of removed tags, as bleach did
+        link_rel=None  # do not add rel="noopener noreferrer" to links
     )
 
     return cleaned
