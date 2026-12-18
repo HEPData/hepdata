@@ -66,6 +66,7 @@ from hepdata.modules.records.utils.users import get_coordinators_in_system, has_
 from hepdata.modules.records.utils.workflow import update_record, create_record
 from hepdata.modules.records.views import set_data_review_status, get_observer_data, get_data_review_status, \
     get_data_reviews_for_record, add_data_review_messsage, add_resource, get_all_review_messages
+from hepdata.modules.search.config import OPENSEARCH_MAX_RESULT_WINDOW
 from hepdata.modules.submission.models import HEPSubmission, DataReview, \
     DataSubmission, DataResource, License, RecordVersionCommitMessage, RelatedRecid, RelatedTable, SubmissionObserver, \
     Message, ReviewConversationArchive, data_reference_link, datafile_identifier
@@ -107,6 +108,23 @@ def test_get_record(app, client):
     with app.app_context():
         content = client.get('/record/1')
         assert (content is not None)
+
+
+def test_get_latest_checks_n(app, client, mocker):
+    mock_latest = mocker.patch('hepdata.modules.records.views.get_n_latest_records', return_value=[])
+    max_n = OPENSEARCH_MAX_RESULT_WINDOW
+    with app.app_context():
+        for n in ['-5', str(max_n + 1), str(max_n + 2000), 'abc', '2.5', '']:
+            response = client.get(f'/record/latest?n={n}')
+            assert response.status_code == 400
+            assert response.json == {"error": f"n must be an integer between 0 and {max_n}."}
+        mock_latest.assert_not_called()
+
+        for query in ['', '?n=0', f'?n={max_n}']:
+            response = client.get(f'/record/latest{query}')
+            assert response.status_code == 200
+            assert response.json == {"latest": []}
+        assert [c.args[0] for c in mock_latest.call_args_list] == [3, 0, max_n]
 
 
 def test_get_record_contents(app, load_default_data, identifiers):
