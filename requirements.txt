@@ -1,5 +1,4 @@
 beautifulsoup4==4.15.0
-bleach==6.4.0
 datacite==1.4.2
 gunicorn==27.0.1
 hepdata-converter-ws-client==0.2.2
@@ -14,6 +13,7 @@ invenio-records==6.2.1
 invenio-search[opensearch2]==3.1.4
 invenio-userprofiles==7.1.0
 mathml-to-latex==1.0.0
+nh3==0.3.8
 python-twitter-v2==0.9.3
 responses==0.26.3
 unicodeit==0.7.5
