@@ -5,7 +5,7 @@ import pytest
 
 from flask import url_for
 from hepdata.modules.inspire_api.views import get_inspire_record_information
-from hepdata.modules.inspire_api.parser import expand_date
+from hepdata.modules.inspire_api.parser import expand_date, get_journal_info
 from hepdata.modules.records.utils.common import decode_string
 
 
@@ -53,3 +53,21 @@ def test_parser(inspire_id, title, creation_date, year, subject_area):
     assert int(content["year"]) == year
     if subject_area is not None:
         assert content["subject_area"] == subject_area
+
+
+@pytest.mark.parametrize(
+    "note, expected",
+    [("549 authors from 81 institutions, 21 pages, 13 figures, and 3 tables.\n Data from 2008, 2014, and 2015. "
+      "Submitted to Physical Review C. Plain text\n data tables for the points plotted in figures for this and "
+      "previous PHENIX\n publications are (or will be) publicly available at\n http://www.phenix.bnl.gov/papers.html",
+      "Physical Review C"),
+     ("Submitted to Phys.Lett.B", "Phys.Lett.B"),
+     ("Submitted to Submitted to Physical Review D", "Physical Review D"),
+     ("Submitted to Phys. Rev. D", "Phys. Rev. D"),
+     ("Submitted to Eur. Phys. J. C", "Eur. Phys. J. C"),
+     ("Submitted to Phys. Rev. Lett. All figures and tables can be found at http://example.org", "Phys. Rev. Lett"),
+     ("22 pages, 5 figures", "No Journal Information")]
+)
+def test_journal_info_from_public_notes(note, expected):
+    """The journal is taken from the "Submitted to" sentence of a public note (#424)."""
+    assert get_journal_info({"public_notes": [{"value": note, "source": "arXiv"}]}) == expected
