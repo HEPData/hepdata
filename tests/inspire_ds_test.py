@@ -66,6 +66,11 @@ def test_parser(inspire_id, title, creation_date, year, subject_area):
      ("Submitted to Phys. Rev. D", "Phys. Rev. D"),
      ("Submitted to Eur. Phys. J. C", "Eur. Phys. J. C"),
      ("Submitted to Phys. Rev. Lett. All figures and tables can be found at http://example.org", "Phys. Rev. Lett"),
+     ("Submitted to J. High Energy Phys.", "J. High Energy Phys."),
+     ("Submitted to Phys. Rev. Research", "Phys. Rev. Research"),
+     ("Submitted to Phys. Rev. Lett", "Phys. Rev. Lett"),
+     ("Submitted to Nucl. Instrum. Methods Phys. Res. A", "Nucl. Instrum. Methods Phys. Res. A"),
+     ("Submitted to JCAP. Code: https://github.com/example/code", "JCAP"),
      ("22 pages, 5 figures", "No Journal Information")]
 )
 def test_journal_info_from_public_notes(note, expected):
