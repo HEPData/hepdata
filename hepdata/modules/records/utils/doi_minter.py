@@ -20,6 +20,7 @@
 # waive the privileges and immunities granted to it by virtue of its status
 # as an Intergovernmental Organization or submit itself to any jurisdiction.
 import os
+import unicodedata
 
 from celery import shared_task
 from datacite.errors import DataCiteUnauthorizedError, DataCiteError
@@ -53,6 +54,19 @@ def _get_datacite_schema():
         except Exception as e:
             log.error(f'Failed to load DataCite schema: {str(e)}', exc_info=True)
     return _DATACITE_SCHEMA
+
+
+def _remove_control_characters(xml):
+    """
+    Remove control characters other than newline, carriage return and tab.
+
+    They are not allowed in XML and usually come from LaTeX with unescaped
+    backslashes in the YAML, where "\\bar" is read as a backspace followed by "ar".
+
+    :param xml: XML string
+    :return: the XML string without those characters
+    """
+    return "".join(char for char in xml if unicodedata.category(char) != "Cc" or char in "\n\r\t")
 
 
 def _validate_datacite_xml(xml, doi):
@@ -222,6 +236,7 @@ def create_container_doi(hep_submission_id, data_submission_ids, resource_ids, s
                                all_versions=all_versions,
                                publication_info=publication_info,
                                site_url=site_url)
+    base_xml = _remove_control_characters(base_xml)
 
     # Validate the XML against DataCite schema
     _validate_datacite_xml(base_xml, hep_submission.doi)
@@ -234,6 +249,7 @@ def create_container_doi(hep_submission_id, data_submission_ids, resource_ids, s
                                   all_versions=all_versions,
                                   publication_info=publication_info,
                                   site_url=site_url)
+    version_xml = _remove_control_characters(version_xml)
 
     # Validate the XML against DataCite schema
     _validate_datacite_xml(version_xml, version_doi)
@@ -276,6 +292,7 @@ def create_data_doi(hep_submission_id, data_submission_id, site_url):
                           license=license,
                           publication_info=publication_info,
                           site_url=site_url)
+    xml = _remove_control_characters(xml)
 
     # Validate the XML against DataCite schema
     _validate_datacite_xml(xml, data_submission.doi)
@@ -311,6 +328,7 @@ def create_resource_doi(hep_submission_id, resource_id, site_url):
         publication_info=publication_info,
         site_url=site_url
     )
+    xml = _remove_control_characters(xml)
 
     # Validate the XML against DataCite schema
     _validate_datacite_xml(xml, resource.doi)
