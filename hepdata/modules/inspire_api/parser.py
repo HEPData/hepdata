@@ -22,6 +22,7 @@
 
 """Functions for parsing the new INSPIRE JSON metadata."""
 
+import re
 from copy import deepcopy
 
 parsed_content_defaults = {
@@ -129,6 +130,34 @@ def get_keywords(metadata):
     return keywords
 
 
+# A full stop followed by a capitalised word that is not itself an abbreviation,
+# i.e. a possible end of a sentence: "Physical Review C. Plain text" but not "Phys. Rev. D"
+SENTENCE_END = re.compile(r'\.\s+(?=[A-Z][a-z]+\b(?!\.))')
+# An abbreviated word of a journal name, such as "J", "Phys" or "Rev" (not "ApJ" or "C")
+ABBREVIATION = re.compile(r'J|[A-Z][a-z]+')
+# A word that carries on a journal name: the last word, or one followed by another capitalised
+# word or a single letter, as "Research" in "Phys. Rev. Research" or "High" in "J. High Energy Phys."
+NAME_GOES_ON = re.compile(r'[A-Z][a-z]+(?:\s*$|\s+[A-Z](?:[a-z]|\b))')
+
+
+def get_journal_from_note(note):
+    """
+    Get the journal named in a public note such as "... Submitted to Physical Review C. Plain text ...",
+    i.e. the text after the last "Submitted to " up to the end of that sentence.
+
+    A full stop after an abbreviation does not end the name if the next word carries it on,
+    so "J. High Energy Phys." and "Phys. Rev. Research" stay whole, but "Phys. Rev. Lett. All
+    figures ..." gives "Phys. Rev. Lett".
+    """
+    text = note.rsplit("Submitted to ", 1)[1]  # the last one, in case the phrase is repeated
+    for match in SENTENCE_END.finditer(text):
+        words = text[:match.start()].split()
+        after_abbreviation = bool(words) and ABBREVIATION.fullmatch(words[-1])
+        if not (after_abbreviation and NAME_GOES_ON.match(text, match.end())):
+            return text[:match.start()].strip()
+    return text.strip()
+
+
 def get_journal_info(metadata):
     """
     Get the journal information of the publication. Format is 'title volume (year) article page_start-page_end' if at least one of these information is available,
@@ -155,7 +184,7 @@ def get_journal_info(metadata):
     elif 'report_numbers' in metadata and len(metadata['report_numbers']) > 0:
         journal_info = metadata['report_numbers'][0]['value']
     elif ('public_notes' in metadata.keys() and any(['value' in public_note.keys() and "Submitted to " in public_note['value'] for public_note in metadata['public_notes']])):
-        journal_info = [public_note['value'].replace("Submitted to ", "") for public_note in metadata['public_notes'] if
+        journal_info = [get_journal_from_note(public_note['value']) for public_note in metadata['public_notes'] if
                         ('value' in public_note.keys() and "Submitted to " in public_note['value'])][0]
     if '. All figures' in journal_info:
         journal_info = journal_info.replace('. All figures', '')
