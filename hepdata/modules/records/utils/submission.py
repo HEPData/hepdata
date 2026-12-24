@@ -375,6 +375,88 @@ def process_general_submission_info(basepath, submission_info_document, recid):
     db.session.commit()
 
 
+def is_external_resource(location):
+    """
+    Whether the location of an additional resource is a link rather than a
+    file in the upload.
+    """
+    contains_pattern, _ = contains_accepted_url(location)
+    return ('http' in location.lower() and 'hepdata' not in location) or contains_pattern
+
+
+def get_resource_location(basepath, location):
+    """
+    Get the location stored for an additional resource: the link, or the path
+    of the file in the upload directory.
+
+    :param basepath: the path the submission has been loaded to
+    :param location: the location given in submission.yaml
+    :return: the location to store in DataResource.file_location
+    """
+    if is_external_resource(location):
+        # in case URLs do not have http added.
+        return location if 'http' in location.lower() else "http://" + location
+
+    if 'http' not in location.lower() and 'www' not in location.lower():
+        if location.startswith('/resource'):
+            # This is an old file migrated from hepdata.cedar.ac.uk. We
+            # should only get here if using mock_import_old_record, in
+            # which case the resources should already be in the 'resources'
+            # directory
+            parent_dir = os.path.dirname(basepath)
+            resource_location = os.path.join(
+                parent_dir,
+                'resources',
+                os.path.basename(location)
+            )
+            if not os.path.exists(resource_location):
+                raise ValueError("No such path %s" % resource_location)
+            return resource_location
+
+        # this is a file local to the submission.
+        return os.path.join(basepath, location)
+
+    return location
+
+
+def check_file_locations(basepath, submission_docs, submission_file_name):
+    """
+    Check that the location stored for each data file and additional resource
+    fits in DataResource.file_location. The validator cannot check this, as
+    the stored path starts with the upload directory (see #495).
+
+    :param basepath: the path the submission has been loaded to
+    :param submission_docs: the documents of submission.yaml
+    :param submission_file_name: file name used as the key of the errors
+    :return: errors in the format returned by process_submission_directory
+    """
+    max_length = DataResource.file_location.type.length
+    messages = []
+    for index, doc in enumerate(submission_docs):
+        if not doc:
+            continue
+
+        locations = []
+        if index or 'name' in doc:  # a table, not the general submission information
+            locations.append((doc['data_file'], os.path.join(basepath, doc['data_file']), True))
+        for reference in doc.get('additional_resources', []):
+            location = reference['location']
+            locations.append((location, get_resource_location(basepath, location),
+                              not is_external_resource(location)))
+
+        for location, stored, in_upload in locations:
+            if len(stored) > max_length:
+                path_note = " with the upload directory in front" if in_upload else ""
+                messages.append({
+                    "level": "error",
+                    "message": f"'{location}' is too long: it would be stored as {len(stored)} "
+                               f"characters{path_note}, but at most {max_length} fit "
+                               f"({len(stored) - max_length} too many). Please use a shorter name."
+                })
+
+    return {submission_file_name: messages} if messages else {}
+
+
 def parse_additional_resources(basepath, recid, yaml_document):
     """
     Parses out the additional resource section for a full submission.
@@ -386,40 +468,12 @@ def parse_additional_resources(basepath, recid, yaml_document):
     """
     resources = []
     for reference in yaml_document['additional_resources']:
-        resource_location = reference['location']
+        resource_location = get_resource_location(basepath, reference['location'])
 
         file_type = infer_file_type(reference['location'], reference['description'], reference.get('type'))
-        contains_pattern, pattern = contains_accepted_url(reference['location'])
-        if ('http' in resource_location.lower() and 'hepdata' not in resource_location) or contains_pattern:
-            if pattern:
-                file_type = pattern
-            else:
-                file_type = 'html'
-
-            # in case URLs do not have http added.
-            if 'http' not in resource_location.lower():
-                resource_location = "http://" + resource_location
-
-        elif 'http' not in resource_location.lower() and 'www' not in resource_location.lower():
-            if resource_location.startswith('/resource'):
-                # This is an old file migrated from hepdata.cedar.ac.uk. We
-                # should only get here if using mock_import_old_record, in
-                # which case the resources should already be in the 'resources'
-                # directory
-                parent_dir = os.path.dirname(basepath)
-                resource_location = os.path.join(
-                    parent_dir,
-                    'resources',
-                    os.path.basename(resource_location)
-                )
-                if not os.path.exists(resource_location):
-                    raise ValueError("No such path %s" % resource_location)
-            else:
-                # this is a file local to the submission.
-                try:
-                    resource_location = os.path.join(basepath, resource_location)
-                except Exception as e:
-                    raise e
+        if is_external_resource(reference['location']):
+            _, pattern = contains_accepted_url(reference['location'])
+            file_type = pattern if pattern else 'html'
 
         if resource_location:
             new_reference = DataResource(
@@ -478,6 +532,12 @@ def process_submission_directory(basepath, submission_file_path, recid,
     is_valid = full_submission_validator.validate(directory=basepath)
 
     if is_valid:
+
+        # Check this before anything in the database is changed
+        errors = check_file_locations(basepath, full_submission_validator.submission_docs,
+                                      os.path.basename(submission_file_path))
+        if errors:
+            return errors
 
         # process file, extracting contents, and linking
         # the data record with the parent publication
