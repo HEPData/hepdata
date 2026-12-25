@@ -57,7 +57,8 @@ from hepdata.modules.records.utils.common import infer_file_type, contains_accep
     get_record_contents, is_analysis, get_record_by_id
 from hepdata.modules.records.utils.data_files import get_data_path_for_record
 from hepdata.modules.records.utils.submission import process_submission_directory, do_finalise, unload_submission, \
-    cleanup_data_related_recid, cleanup_submission, archive_existing_review_messages, remove_submission
+    cleanup_data_related_recid, cleanup_submission, archive_existing_review_messages, remove_submission, \
+    check_file_locations
 from hepdata.modules.submission.api import get_latest_hepsubmission, get_submission_participants_for_record, \
     get_or_create_submission_observer, delete_submission_observer
 from hepdata.modules.submission.models import DataSubmission, HEPSubmission, RelatedRecid, RecordVersionCommitMessage, \
@@ -925,6 +926,79 @@ def test_duplicate_table_names(app):
     assert(errors['submission.yaml'][3]['message'].startswith("Duplicate table data_file"))
     assert(errors['submission.yaml'][4]['level'] == 'error')
     assert(errors['submission.yaml'][4]['message'].startswith("Duplicate table data_file"))
+
+
+def test_file_location_too_long(app, tmp_path):
+    """
+    Test that a data file or resource whose stored path would not fit in
+    DataResource.file_location gives an error before anything is written (#495).
+    """
+
+    hepsubmission = HEPSubmission(publication_recid=12345,
+                                  overall_status='todo',
+                                  version=1)
+    db.session.add(hepsubmission)
+    db.session.commit()
+
+    base_dir = os.path.dirname(os.path.realpath(__file__))
+    directory = os.path.join(tmp_path, 'submission')
+    shutil.copytree(os.path.join(base_dir, 'test_data/test_submission_no_additional_info'), directory)
+
+    # Both names pass the validator, but are too long once the directory is added
+    data_file = 'rhs1_pp_' + 'x' * 230 + '.yaml'
+    resource = 'r' * 240 + '.txt'
+    os.rename(os.path.join(directory, 'rhs1_pp.yaml'), os.path.join(directory, data_file))
+    with open(os.path.join(directory, resource), 'w') as f:
+        f.write('notes')
+    submission_file = os.path.join(directory, 'submission.yaml')
+    with open(submission_file) as f:
+        content = f.read()
+    content = content.replace('data_file: rhs1_pp.yaml', f'data_file: {data_file}')
+    content = content.replace(
+        'data_file: rhs1_auau.yaml',
+        f'additional_resources:\n  - {{description: Notes, location: {resource}}}\ndata_file: rhs1_auau.yaml'
+    )
+    with open(submission_file, 'w') as f:
+        f.write(content)
+
+    errors = process_submission_directory(directory, submission_file, 12345)
+
+    assert list(errors) == ['submission.yaml']
+    messages = [error['message'] for error in errors['submission.yaml']]
+    assert len(messages) == 2
+    assert messages[0].startswith(f"'{data_file}' is too long")
+    assert messages[1].startswith(f"'{resource}' is too long")
+    assert "with the upload directory in front" in messages[1]
+    # Nothing was written to the database
+    assert DataSubmission.query.filter_by(publication_recid=12345).count() == 0
+
+
+def test_check_file_locations():
+    """
+    Test the limit in check_file_locations, and the message for a link.
+    """
+    basepath = '/' + 'd' * 99  # 100 characters
+    fits = 'f' * 155  # 100 + '/' + 155 = 256
+    docs = [
+        # A link gets 'http://' in front: 7 + 255 = 262
+        {'additional_resources': [{'location': 'zenodo.org/' + 'a' * 244, 'description': 'link'}]},
+        {'name': 'Table 1', 'data_file': fits},
+        {'name': 'Table 2', 'data_file': fits + 'x'},
+        None,
+    ]
+    errors = check_file_locations(basepath, docs, 'submission.yaml')
+
+    messages = [error['message'] for error in errors['submission.yaml']]
+    assert len(messages) == 2
+    assert messages[0] == (
+        f"'zenodo.org/{'a' * 244}' is too long: it would be stored as 262 characters, "
+        "but at most 256 fit (6 too many). Please use a shorter name."
+    )
+    assert messages[1] == (
+        f"'{fits}x' is too long: it would be stored as 257 characters with the upload "
+        "directory in front, but at most 256 fit (1 too many). Please use a shorter name."
+    )
+    assert check_file_locations(basepath, docs[1:2], 'submission.yaml') == {}
 
 
 def test_status_reset(app, mocker):
