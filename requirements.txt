@@ -1,11 +1,12 @@
 beautifulsoup4==4.15.0
 datacite==1.4.2
+flask-babel==4.0.0
 gunicorn==27.0.1
 hepdata-converter-ws-client==0.2.2
 hepdata-validator==0.3.6
 invenio-access[admin]==7.2.0
 invenio-assets==4.2.10
-invenio-db[postgresql]==2.7.1
+invenio-db[postgresql]==2.8.0
 invenio-logging[sentry]==4.3.1
 invenio-oauthclient==9.4.0
 invenio-pidstore==4.0.3
